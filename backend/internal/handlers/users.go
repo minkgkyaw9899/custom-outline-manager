@@ -48,18 +48,6 @@ type createUserRequest struct {
 	EndDate string  `json:"end_date"`
 }
 
-func resolveNewUserPlan(addGB float64, addDays int, endDate string) (keyPlan, *apiresponse.FieldError) {
-	expiry, ferr := validateCustomPlan(addGB, addDays, endDate)
-	if ferr != nil {
-		return keyPlan{}, ferr
-	}
-	plan, ferr := resolveMovePlan(models.Server{}, addGB, addDays)
-	if expiry != nil {
-		plan.endDate = expiry
-	}
-	return plan, ferr
-}
-
 func userStatusOrDefault(v *string) models.UserStatus {
 	if v == nil {
 		return models.UserStatusActive
@@ -230,7 +218,7 @@ func (a *API) createUser(c fiber.Ctx) error {
 	// from, and the admin can still override these figures from the form.
 	var plan keyPlan
 	if server != nil {
-		p, ferr := resolveNewUserPlan(req.AddGB, req.AddDays, strings.TrimSpace(req.EndDate))
+		p, ferr := resolveNewKeyPlan(models.Server{}, req.AddGB, req.AddDays, strings.TrimSpace(req.EndDate))
 		if ferr != nil {
 			return apiresponse.Validation(c, *ferr)
 		}

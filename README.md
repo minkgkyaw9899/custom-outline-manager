@@ -141,7 +141,7 @@ PATCH  /api/v1/servers/:id/default-limit       set the overall data limit {limit
 DELETE /api/v1/servers/:id                     remove a server from the dashboard
 POST   /api/v1/servers/:id/sync                trigger an immediate reconcile
 
-POST   /api/v1/servers/:id/keys                create a key {name, add_gb, add_days, user_id}
+POST   /api/v1/servers/:id/keys                create a key with add_days or end_date, plus optional name, add_gb, and user_id
 GET    /api/v1/keys[?unassigned=true]          list all keys, or only those with no holder
 GET    /api/v1/keys/:id                        key detail
 PATCH  /api/v1/keys/:id                        absolute edit {name, limit_gb, end_date}
