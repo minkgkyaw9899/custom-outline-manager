@@ -345,6 +345,7 @@ type createUserKeyRequest struct {
 	Name     string  `json:"name"`
 	AddGB    float64 `json:"add_gb"`
 	AddDays  int     `json:"add_days"`
+	EndDate  string  `json:"end_date"`
 }
 
 func (a *API) createUserKey(c fiber.Ctx) error {
@@ -363,7 +364,7 @@ func (a *API) createUserKey(c fiber.Ctx) error {
 		return apiresponse.Validation(c, apiresponse.FieldError{Field: "serverId", Message: "That server does not exist"})
 	}
 
-	plan, ferr := resolveKeyPlan(*server, req.AddGB, req.AddDays)
+	plan, ferr := resolveNewKeyPlan(*server, req.AddGB, req.AddDays, strings.TrimSpace(req.EndDate))
 	if ferr != nil {
 		return apiresponse.Validation(c, *ferr)
 	}

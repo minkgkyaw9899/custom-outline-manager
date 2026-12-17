@@ -26,6 +26,7 @@ import {
   PlanFields,
   todayForExpiry,
 } from "@/components/users/plan-fields"
+import { ServerSelect } from "@/components/users/server-select"
 import { apiClient } from "@/lib/api"
 import { fieldErrorsFrom } from "@/lib/form-errors"
 import { MIN_PLAN_DAYS, MIN_PLAN_GB } from "@/lib/format"
@@ -34,9 +35,16 @@ import type { Key } from "@/lib/types"
 
 export function NewKeyDialog({
   serverId,
+  user,
   children,
-}: Readonly<{ serverId: string; children: React.ReactNode }>) {
+}: Readonly<
+  { children: React.ReactNode } & (
+    | { serverId: string; user?: never }
+    | { user: { id: string; name: string }; serverId?: never }
+  )
+>) {
   const [open, setOpen] = useState(false)
+  const [selectedServerId, setSelectedServerId] = useState("")
   const [name, setName] = useState("")
   const [limitGb, setLimitGb] = useState(String(MIN_PLAN_GB))
   const [days, setDays] = useState(String(MIN_PLAN_DAYS))
@@ -52,17 +60,30 @@ export function NewKeyDialog({
     (!!endDate && endDate < todayForExpiry())
 
   const createKey = useMutation({
-    mutationFn: () =>
-      isMockId(serverId)
-        ? mockCreateKey(name.trim(), gb, addDays, endDate || undefined)
-        : apiClient.post<Key>(`servers/${serverId}/keys`, {
-            name: name.trim(),
-            add_gb: gb,
-            ...(endDate ? { end_date: endDate } : { add_days: addDays }),
-          }),
+    mutationFn: () => {
+      const plan = {
+        name: name.trim(),
+        add_gb: gb,
+        ...(endDate ? { end_date: endDate } : { add_days: addDays }),
+      }
+      if (user) {
+        return apiClient.post<Key>(`users/${user.id}/keys`, {
+          ...plan,
+          serverId: selectedServerId,
+        })
+      }
+      return isMockId(serverId)
+        ? mockCreateKey(plan.name, gb, addDays, endDate || undefined)
+        : apiClient.post<Key>(`servers/${serverId}/keys`, plan)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["servers"] })
       queryClient.invalidateQueries({ queryKey: ["stats"] })
+      queryClient.invalidateQueries({ queryKey: ["keys"] })
+      if (user) {
+        queryClient.invalidateQueries({ queryKey: ["users"] })
+      }
+      setSelectedServerId("")
       setName("")
       setLimitGb(String(MIN_PLAN_GB))
       setDays(String(MIN_PLAN_DAYS))
@@ -73,6 +94,11 @@ export function NewKeyDialog({
     onError: (error) => setErrors(fieldErrorsFrom(error)),
   })
 
+  const cannotSubmit =
+    createKey.isPending ||
+    invalidPlan ||
+    (user ? !selectedServerId : !name.trim())
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={children as React.ReactElement} />
@@ -80,22 +106,32 @@ export function NewKeyDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            createKey.mutate()
+            if (!cannotSubmit) createKey.mutate()
           }}
         >
           <DialogHeader>
-            <DialogTitle className="font-heading">New access key</DialogTitle>
+            <DialogTitle className="font-heading">
+              {user ? `Add key for ${user.name}` : "New access key"}
+            </DialogTitle>
             <DialogDescription>
               Set the key’s data limit and when it expires.
             </DialogDescription>
           </DialogHeader>
 
           <FieldGroup className="py-4">
+            {user && (
+              <ServerSelect
+                id="key-server"
+                value={selectedServerId}
+                onValueChange={setSelectedServerId}
+                error={errors.serverId}
+              />
+            )}
             <Field data-invalid={!!errors.name || undefined}>
               <FieldLabel htmlFor="key-name">Key name</FieldLabel>
               <Input
                 id="key-name"
-                placeholder="Aung — Monthly 200GB"
+                placeholder={user?.name ?? "Aung — Monthly 200GB"}
                 autoComplete="off"
                 value={name}
                 aria-invalid={!!errors.name || undefined}
@@ -103,7 +139,9 @@ export function NewKeyDialog({
               />
               <FieldDescription>
                 {errors.name ??
-                  "Shown in this dashboard and on the holder's device. Whoever gets the link is the only one who can use it, so name it after them."}
+                  (user
+                    ? "Defaults to the user's name."
+                    : "Shown in this dashboard and on the holder’s device.")}
               </FieldDescription>
             </Field>
 
@@ -143,12 +181,9 @@ export function NewKeyDialog({
                 </Button>
               }
             />
-            <Button
-              type="submit"
-              disabled={createKey.isPending || !name.trim() || invalidPlan}
-            >
+            <Button type="submit" disabled={cannotSubmit}>
               {createKey.isPending && <Spinner data-icon="inline-start" />}
-              Create key
+              {user ? "Add key" : "Create key"}
             </Button>
           </DialogFooter>
         </form>

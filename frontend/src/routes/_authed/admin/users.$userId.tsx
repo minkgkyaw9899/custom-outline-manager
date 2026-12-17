@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon,
   LinkIcon,
   PencilIcon,
+  PlusIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   Trash2Icon,
@@ -21,6 +22,7 @@ import { KeyLimitHistoryChart } from "@/components/keys/key-limit-history-chart"
 import { KeyLinkField } from "@/components/keys/key-link-field"
 import { KeyPriceTypeBadge } from "@/components/keys/key-price-type-badge"
 import { KeyUsageDonut } from "@/components/keys/key-usage-donut"
+import { NewKeyDialog } from "@/components/keys/new-key-dialog"
 import { DailyTrafficCard } from "@/components/servers/daily-traffic-card"
 import { StatCard } from "@/components/common/stat-card"
 import { StatusBadge } from "@/components/common/status-badge"
@@ -342,6 +344,12 @@ function UserDetailPage() {
             <RefreshCwIcon data-icon="inline-start" />
             Change key
           </Button>
+          <NewKeyDialog user={user}>
+            <Button variant="outline">
+              <PlusIcon data-icon="inline-start" />
+              Add key
+            </Button>
+          </NewKeyDialog>
           <Button
             variant="outline"
             size="icon"
@@ -376,7 +384,7 @@ function UserDetailPage() {
           <AlertTitle>No access key</AlertTitle>
           <AlertDescription>
             {user.name} has a share link, but it resolves to nothing until they
-            are given a key. Use "Change key" to create one on a server.
+            are given a key. Use "Add key" to create one on a server.
           </AlertDescription>
         </Alert>
       )}
