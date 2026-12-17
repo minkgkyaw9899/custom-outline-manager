@@ -89,7 +89,11 @@ export function NewUserDialog({
   })
 
   const keyIncomplete =
-    withKey && isKeySourceIncomplete(keySource, { requirePlan: true })
+    withKey &&
+    isKeySourceIncomplete(keySource, {
+      requirePlan: true,
+      enforcePlanFloor: false,
+    })
 
   return (
     <Dialog
@@ -162,6 +166,7 @@ export function NewUserDialog({
                     name.trim() || "Defaults to the user's name"
                   }
                   overridePlanOnClaim
+                  enforcePlanFloor={false}
                 />
               ) : (
                 <FieldDescription>
