@@ -161,7 +161,7 @@ POST   /api/v1/users/:id/keys/replace          move them to a new key {serverId,
 PATCH  /api/v1/users/:id/primary-key           point their link at another key they hold {keyId}
 DELETE /api/v1/users/:id/keys/:keyId           unlink a key without deleting it
 POST   /api/v1/users/:id/share                 get-or-create their share link
-POST   /api/v1/users/:id/share/reset           clear their share passcode
+GET    /api/v1/share/:slug/view                read holder status using the share link
 
 GET    /api/v1/stats                           dashboard aggregate stats
 ```
@@ -174,8 +174,8 @@ re-provisioning someone is invisible from their side:
 
 - the **ssconf:// dynamic access link**, which resolves through
   `GET /api/v1/dkey/:token` to whichever key is currently their *primary*, and
-- the **share link** (`/users/keys-status/:slug`), the passcode-gated status
-  page — the passcode they set survives a key swap too.
+- the **share link** (`/users/keys-status/:slug`), which opens the status page
+  directly. Anyone with this link can view the holder's VPN access details.
 
 `POST /users/:id/keys/replace` creates a key on the chosen server, points the
 holder at it, and **unlinks** their previous key rather than deleting it: it

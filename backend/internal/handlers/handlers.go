@@ -75,16 +75,8 @@ func (a *API) RegisterRoutes(r fiber.Router) {
 			auth.Get("/me", a.RequireAuth(), a.me)
 		}
 
-		// Public share-view session: the key holder's passcode-gated status
-		// page. Not behind RequireAuth — this is a separate, unauthenticated
-		// visitor session scoped to one slug (see RequireShareAuth).
-		share := v1.Group("/share/:slug")
-		{
-			share.Get("/status", a.authRateLimit(), a.shareStatus)
-			share.Post("/setup", a.authRateLimit(), a.shareSetup)
-			share.Post("/verify", a.authRateLimit(), a.shareVerify)
-			share.Get("/view", a.RequireShareAuth(), a.shareView)
-		}
+		// A random share slug grants read-only access to one holder's status page.
+		v1.Get("/share/:slug/view", a.shareView)
 
 		protected := v1.Group("")
 		protected.Use(a.RequireAuth())
@@ -120,7 +112,6 @@ func (a *API) RegisterRoutes(r fiber.Router) {
 			protected.Patch("/users/:id/primary-key", a.setUserPrimaryKey)
 			protected.Delete("/users/:id/keys/:keyId", a.unlinkUserKey)
 			protected.Post("/users/:id/share", a.createUserShare)
-			protected.Post("/users/:id/share/reset", a.resetUserShare)
 
 			protected.Post("/servers", a.createServer)
 			protected.Get("/servers", a.listServers)
