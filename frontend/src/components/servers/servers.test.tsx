@@ -13,8 +13,10 @@ import { AddServerDialog } from "./add-server-dialog"
 import { AsShareList } from "./as-share-list"
 import { EditServerDialog } from "./edit-server-dialog"
 import { ServerCard } from "./server-card"
+import { NewKeyDialog } from "@/components/keys/new-key-dialog"
 import { Button } from "@/components/ui/button"
 import { apiClient } from "@/lib/api"
+import { serversQueryOptions } from "@/lib/queries"
 import type { ASUsage, ServerDetail, ServerWithUsage } from "@/lib/types"
 
 // Shaped like a real Outline server metrics response (including a real,
@@ -333,5 +335,54 @@ describe("AS share list", () => {
     expect(
       screen.getByText("No AS traffic reported in this window.")
     ).toBeTruthy()
+  })
+})
+
+describe("add a key for an existing user", () => {
+  it("posts the selected server, custom quota, and expiry to the add-key endpoint", async () => {
+    const server = makeServer()
+    const client = new QueryClient()
+    client.setQueryData(serversQueryOptions().queryKey, [server])
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue(undefined)
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <NewKeyDialog user={{ id: "holder-1", name: "Yamin" }}>
+            <Button>Add key</Button>
+          </NewKeyDialog>
+        </QueryClientProvider>
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Add key" }))
+      const limit = await screen.findByLabelText<HTMLInputElement>("Data limit")
+      expect(limit.value).toBe("200")
+      expect(screen.getByLabelText<HTMLInputElement>("Valid for").value).toBe(
+        "30"
+      )
+      fireEvent.click(screen.getByRole("combobox", { name: "Server" }))
+      fireEvent.click(
+        await screen.findByRole("option", { name: /LSD 1 Yamin/ })
+      )
+      fireEvent.change(limit, { target: { value: "50.5" } })
+      const date = new Date(Date.now() + 7 * 86_400_000)
+        .toISOString()
+        .slice(0, 10)
+      fireEvent.change(screen.getByLabelText("Expiry date (optional)"), {
+        target: { value: date },
+      })
+      fireEvent.click(
+        screen.getByRole("dialog").querySelector('button[type="submit"]')!
+      )
+      await waitFor(() => {
+        expect(post).toHaveBeenCalledExactlyOnceWith("users/holder-1/keys", {
+          name: "",
+          serverId: server.id,
+          add_gb: 50.5,
+          end_date: date,
+        })
+      })
+    } finally {
+      post.mockRestore()
+      client.clear()
+    }
   })
 })

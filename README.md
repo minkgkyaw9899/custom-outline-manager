@@ -155,7 +155,7 @@ POST   /api/v1/users                           add a holder {name, note, status}
 GET    /api/v1/users/:id                       holder detail + all their keys
 PATCH  /api/v1/users/:id                       edit {name, note, status}
 DELETE /api/v1/users/:id                       remove a holder (their keys survive, unassigned)
-POST   /api/v1/users/:id/keys                  give them another key {serverId, name, add_gb, add_days}
+POST   /api/v1/users/:id/keys                  give them another key {serverId, name, add_gb, add_days or end_date}
 POST   /api/v1/users/:id/keys/link             adopt an existing key {keyId}
 POST   /api/v1/users/:id/keys/replace          move them to a new key {serverId, ...}; the old one is unlinked, not deleted
 PATCH  /api/v1/users/:id/primary-key           point their link at another key they hold {keyId}
