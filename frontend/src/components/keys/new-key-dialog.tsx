@@ -20,24 +20,18 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  InputGroupText,
-} from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
+import {
+  isBelowPlanFloor,
+  PlanFields,
+  todayForExpiry,
+} from "@/components/users/plan-fields"
 import { apiClient } from "@/lib/api"
 import { fieldErrorsFrom } from "@/lib/form-errors"
 import { MIN_PLAN_DAYS, MIN_PLAN_GB } from "@/lib/format"
 import { isMockId, mockCreateKey } from "@/lib/mock-server-detail"
 import type { Key } from "@/lib/types"
 
-/**
- * Creates an access key on the server. Every key starts on at least one plan
- * period (200 GB / 30 days) — the backend rejects anything smaller — so the
- * allowance fields are pre-filled with the floor rather than left blank.
- */
 export function NewKeyDialog({
   serverId,
   children,
@@ -46,22 +40,25 @@ export function NewKeyDialog({
   const [name, setName] = useState("")
   const [limitGb, setLimitGb] = useState(String(MIN_PLAN_GB))
   const [days, setDays] = useState(String(MIN_PLAN_DAYS))
+  const [endDate, setEndDate] = useState("")
   const [errors, setErrors] = useState<Record<string, string | undefined>>({})
 
   const queryClient = useQueryClient()
 
   const gb = Number(limitGb) || 0
   const addDays = Number(days) || 0
-  const belowFloor = gb < MIN_PLAN_GB || addDays < MIN_PLAN_DAYS
+  const invalidPlan =
+    isBelowPlanFloor(limitGb, endDate ? "1" : days, false) ||
+    (!!endDate && endDate < todayForExpiry())
 
   const createKey = useMutation({
     mutationFn: () =>
       isMockId(serverId)
-        ? mockCreateKey(name.trim(), gb, addDays)
+        ? mockCreateKey(name.trim(), gb, addDays, endDate || undefined)
         : apiClient.post<Key>(`servers/${serverId}/keys`, {
             name: name.trim(),
             add_gb: gb,
-            add_days: addDays,
+            ...(endDate ? { end_date: endDate } : { add_days: addDays }),
           }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["servers"] })
@@ -69,6 +66,7 @@ export function NewKeyDialog({
       setName("")
       setLimitGb(String(MIN_PLAN_GB))
       setDays(String(MIN_PLAN_DAYS))
+      setEndDate("")
       setErrors({})
       setOpen(false)
     },
@@ -88,9 +86,7 @@ export function NewKeyDialog({
           <DialogHeader>
             <DialogTitle className="font-heading">New access key</DialogTitle>
             <DialogDescription>
-              The key is created on the Outline server straight away, on a plan
-              of at least {MIN_PLAN_GB} GB for {MIN_PLAN_DAYS} days. When the
-              expiry passes the key is switched off until it is extended.
+              Set the key’s data limit and when it expires.
             </DialogDescription>
           </DialogHeader>
 
@@ -117,61 +113,22 @@ export function NewKeyDialog({
                 onPick={(presetGb, presetDays) => {
                   setLimitGb(String(presetGb))
                   setDays(String(presetDays))
+                  setEndDate("")
                 }}
               />
             </Field>
 
-            <Field data-invalid={!!errors.add_gb || undefined}>
-              <FieldLabel htmlFor="key-limit">Data limit</FieldLabel>
-              <InputGroup>
-                <InputGroupInput
-                  id="key-limit"
-                  type="number"
-                  min={MIN_PLAN_GB}
-                  // See edit-key-dialog: a numeric step would make the browser
-                  // reject anything that is not floor + n*step.
-                  step="any"
-                  inputMode="decimal"
-                  value={limitGb}
-                  aria-invalid={gb < MIN_PLAN_GB || undefined}
-                  onChange={(e) => setLimitGb(e.target.value)}
-                />
-                <InputGroupAddon align="inline-end">
-                  <InputGroupText>GB</InputGroupText>
-                </InputGroupAddon>
-              </InputGroup>
-              {(errors.add_gb || gb < MIN_PLAN_GB) && (
-                <FieldDescription>
-                  {errors.add_gb ??
-                    `A key starts at ${MIN_PLAN_GB} GB or more.`}
-                </FieldDescription>
-              )}
-            </Field>
-
-            <Field data-invalid={!!errors.add_days || undefined}>
-              <FieldLabel htmlFor="key-days">Valid for</FieldLabel>
-              <InputGroup>
-                <InputGroupInput
-                  id="key-days"
-                  type="number"
-                  min={MIN_PLAN_DAYS}
-                  step={1}
-                  inputMode="numeric"
-                  value={days}
-                  aria-invalid={addDays < MIN_PLAN_DAYS || undefined}
-                  onChange={(e) => setDays(e.target.value)}
-                />
-                <InputGroupAddon align="inline-end">
-                  <InputGroupText>days</InputGroupText>
-                </InputGroupAddon>
-              </InputGroup>
-              {(errors.add_days || addDays < MIN_PLAN_DAYS) && (
-                <FieldDescription>
-                  {errors.add_days ??
-                    `A key runs for ${MIN_PLAN_DAYS} days or more.`}
-                </FieldDescription>
-              )}
-            </Field>
+            <PlanFields
+              idPrefix="key"
+              limitGb={limitGb}
+              days={days}
+              endDate={endDate}
+              onLimitGbChange={setLimitGb}
+              onDaysChange={setDays}
+              onEndDateChange={setEndDate}
+              errors={errors}
+              enforcePlanFloor={false}
+            />
           </FieldGroup>
 
           <DialogFooter>
@@ -188,7 +145,7 @@ export function NewKeyDialog({
             />
             <Button
               type="submit"
-              disabled={createKey.isPending || !name.trim() || belowFloor}
+              disabled={createKey.isPending || !name.trim() || invalidPlan}
             >
               {createKey.isPending && <Spinner data-icon="inline-start" />}
               Create key

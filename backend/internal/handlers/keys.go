@@ -20,6 +20,7 @@ type createKeyRequest struct {
 	Name    string  `json:"name"`
 	AddGB   float64 `json:"add_gb"`
 	AddDays int     `json:"add_days"`
+	EndDate string  `json:"end_date"`
 	// UserID hands the key to a key holder as it is created. Nil leaves it
 	// unassigned, which is what a key adopted from Outline looks like.
 	UserID *string `json:"user_id"`
@@ -156,6 +157,18 @@ func resolveMovePlan(server models.Server, addGB float64, addDays int) (keyPlan,
 	return plan, nil
 }
 
+func resolveNewKeyPlan(server models.Server, addGB float64, addDays int, endDate string) (keyPlan, *apiresponse.FieldError) {
+	expiry, ferr := validateCustomPlan(addGB, addDays, endDate)
+	if ferr != nil {
+		return keyPlan{}, ferr
+	}
+	plan, ferr := resolveMovePlan(server, addGB, addDays)
+	if expiry != nil {
+		plan.endDate = expiry
+	}
+	return plan, ferr
+}
+
 // provisionKey creates one key on an Outline server, records it locally
 // against userID (nil for an unassigned key), and pushes its initial limit.
 // Shared by POST /servers/:id/keys and the user-creation flow so both honour
@@ -271,15 +284,14 @@ func (a *API) createKey(c fiber.Ctx) error {
 		return respondRepoErr(c, err)
 	}
 
-	// An empty body is allowed: it means "one standard plan period", which is
-	// the smallest key we sell.
+	// An empty body uses the server quota and standard duration.
 	var req createKeyRequest
 	if c.HasBody() {
 		if !bindJSON(c, &req) {
 			return nil
 		}
 	}
-	plan, ferr := resolveKeyPlan(*server, req.AddGB, req.AddDays)
+	plan, ferr := resolveNewKeyPlan(*server, req.AddGB, req.AddDays, strings.TrimSpace(req.EndDate))
 	if ferr != nil {
 		return apiresponse.Validation(c, *ferr)
 	}

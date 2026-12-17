@@ -117,7 +117,14 @@ func TestResolveMovePlan(t *testing.T) {
 	})
 }
 
-func TestResolveNewUserPlan(t *testing.T) {
+func TestResolveNewKeyPlan(t *testing.T) {
+	t.Run("omitted quota uses the server default", func(t *testing.T) {
+		quota := int64(75 * models.BytesPerGB)
+		plan, err := resolveNewKeyPlan(models.Server{DefaultLimitBytes: &quota}, 0, 0, "")
+		if err != nil || plan.limitBytes == nil || *plan.limitBytes != quota {
+			t.Fatalf("unexpected plan %+v or error %v", plan, err)
+		}
+	})
 	tomorrow := time.Now().UTC().AddDate(0, 0, 1)
 	cases := []struct {
 		name      string
@@ -137,7 +144,7 @@ func TestResolveNewUserPlan(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := resolveNewUserPlan(tc.gb, tc.days, tc.date)
+			plan, err := resolveNewKeyPlan(models.Server{}, tc.gb, tc.days, tc.date)
 			if tc.wantField != "" {
 				if err == nil || err.Field != tc.wantField {
 					t.Fatalf("got %v, want validation on %s", err, tc.wantField)

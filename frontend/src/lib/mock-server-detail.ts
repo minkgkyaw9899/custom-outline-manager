@@ -350,7 +350,8 @@ export function mockKeyDaily(keyId: string): Promise<KeyUsageSeries> {
 export function mockCreateKey(
   name: string,
   addGb: number = MIN_PLAN_GB,
-  addDays: number = MIN_PLAN_DAYS
+  addDays: number = MIN_PLAN_DAYS,
+  expiryDate?: string
 ): Promise<Key> {
   const { key, metrics } = keyFromSeed({
     name,
@@ -362,6 +363,12 @@ export function mockCreateKey(
     tunnelTimeHours: 0,
     peakDeviceCount: 0,
   })
+  if (expiryDate) {
+    key.endDate = `${expiryDate}T23:59:59Z`
+    key.daysLeft = Math.ceil(
+      (Date.parse(key.endDate) - Date.now()) / 86_400_000
+    )
+  }
   store.keys = [key, ...store.keys]
   store.keyMetrics[key.outlineKeyId] = metrics
   return latency(key)

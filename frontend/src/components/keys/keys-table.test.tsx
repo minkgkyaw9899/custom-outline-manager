@@ -298,7 +298,7 @@ describe("edit key dialog", () => {
 })
 
 describe("new key dialog", () => {
-  it("defaults to one plan period and blocks anything smaller", async () => {
+  it("defaults to 200 GB and 30 days while accepting a smaller plan", async () => {
     await renderTable([makeKey(1)])
     fireEvent.click(screen.getAllByRole("button", { name: /New key/i })[0])
 
@@ -310,11 +310,25 @@ describe("new key dialog", () => {
     fireEvent.change(screen.getByLabelText("Key name"), {
       target: { value: "Yamin" },
     })
+    fireEvent.change(limit, { target: { value: "50.5" } })
     fireEvent.change(days, { target: { value: "7" } })
-    expect(screen.getByText("A key runs for 30 days or more.")).toBeTruthy()
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Create key" })
         .disabled
-    ).toBe(true)
+    ).toBe(false)
+  })
+
+  it("uses an expiry date instead of the day count", async () => {
+    await renderTable([makeKey(1)])
+    fireEvent.click(screen.getAllByRole("button", { name: /New key/i })[0])
+    const date = new Date(Date.now() + 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    fireEvent.change(await screen.findByLabelText("Expiry date (optional)"), {
+      target: { value: date },
+    })
+    expect(screen.getByLabelText<HTMLInputElement>("Valid for").disabled).toBe(
+      true
+    )
   })
 })
