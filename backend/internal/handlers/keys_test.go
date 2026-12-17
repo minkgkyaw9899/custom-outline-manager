@@ -116,3 +116,44 @@ func TestResolveMovePlan(t *testing.T) {
 		}
 	})
 }
+
+func TestResolveNewUserPlan(t *testing.T) {
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1)
+	cases := []struct {
+		name      string
+		gb        float64
+		days      int
+		date      string
+		wantGB    float64
+		wantDays  int
+		wantField string
+	}{
+		{name: "defaults", wantGB: 200, wantDays: 30},
+		{name: "custom quota and days", gb: 12.5, days: 7, wantGB: 12.5, wantDays: 7},
+		{name: "custom date", gb: 12.5, date: tomorrow.Format(time.DateOnly), wantGB: 12.5},
+		{name: "conflicting expiry", days: 7, date: tomorrow.Format(time.DateOnly), wantField: "end_date"},
+		{name: "past expiry", date: "2000-01-01", wantField: "end_date"},
+		{name: "negative quota", gb: -1, wantField: "add_gb"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := resolveNewUserPlan(tc.gb, tc.days, tc.date)
+			if tc.wantField != "" {
+				if err == nil || err.Field != tc.wantField {
+					t.Fatalf("got %v, want validation on %s", err, tc.wantField)
+				}
+				return
+			}
+			if err != nil || plan.limitBytes == nil || *plan.limitBytes != int64(tc.wantGB*models.BytesPerGB) || plan.endDate == nil {
+				t.Fatalf("unexpected plan %+v or error %v", plan, err)
+			}
+			if tc.date != "" {
+				if got := plan.endDate.UTC().Format(time.RFC3339); got != tc.date+"T23:59:59Z" {
+					t.Fatalf("got expiry %s, want end of %s UTC", got, tc.date)
+				}
+			} else if diff := plan.endDate.Sub(time.Now().AddDate(0, 0, tc.wantDays)); diff > time.Minute || diff < -time.Minute {
+				t.Fatalf("got expiry %v, want %d days from now", plan.endDate, tc.wantDays)
+			}
+		})
+	}
+}

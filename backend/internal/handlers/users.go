@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -45,6 +46,29 @@ type createUserRequest struct {
 	KeyName string  `json:"keyName"`
 	AddGB   float64 `json:"add_gb"`
 	AddDays int     `json:"add_days"`
+	EndDate string  `json:"end_date"`
+}
+
+func resolveNewUserPlan(addGB float64, addDays int, endDate string) (keyPlan, *apiresponse.FieldError) {
+	if addGB < 0 || (addGB > 0 && addGB < 1.0/models.BytesPerGB) || addGB >= float64(1<<63)/models.BytesPerGB {
+		return keyPlan{}, &apiresponse.FieldError{Field: "add_gb", Message: "Enter a valid positive data limit"}
+	}
+	if addDays < 0 {
+		return keyPlan{}, &apiresponse.FieldError{Field: "add_days", Message: "Enter a positive number of days"}
+	}
+	if endDate != "" && addDays != 0 {
+		return keyPlan{}, &apiresponse.FieldError{Field: "end_date", Message: "Choose either an expiry date or a number of days"}
+	}
+	plan, ferr := resolveMovePlan(models.Server{}, addGB, addDays)
+	if ferr != nil || endDate == "" {
+		return plan, ferr
+	}
+	expiry, err := parseEndDate(endDate)
+	if err != nil || !expiry.After(time.Now()) {
+		return keyPlan{}, &apiresponse.FieldError{Field: "end_date", Message: "Enter an expiry date that has not passed"}
+	}
+	plan.endDate = expiry
+	return plan, nil
 }
 
 func userStatusOrDefault(v *string) models.UserStatus {
@@ -217,7 +241,7 @@ func (a *API) createUser(c fiber.Ctx) error {
 	// from, and the admin can still override these figures from the form.
 	var plan keyPlan
 	if server != nil {
-		p, ferr := resolveKeyPlan(*server, req.AddGB, req.AddDays)
+		p, ferr := resolveNewUserPlan(req.AddGB, req.AddDays, strings.TrimSpace(req.EndDate))
 		if ferr != nil {
 			return apiresponse.Validation(c, *ferr)
 		}

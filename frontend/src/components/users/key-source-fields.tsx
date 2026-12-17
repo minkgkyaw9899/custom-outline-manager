@@ -1,7 +1,11 @@
 import { useEffect } from "react"
 import { useQuery } from "@tanstack/react-query"
 
-import { isBelowPlanFloor, PlanFields } from "@/components/users/plan-fields"
+import {
+  isBelowPlanFloor,
+  PlanFields,
+  todayForExpiry,
+} from "@/components/users/plan-fields"
 import { ServerSelect } from "@/components/users/server-select"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -43,6 +47,7 @@ export interface KeySourceState {
   keyName: string
   limitGb: string
   days: string
+  endDate: string
 }
 
 export function initialKeySource(): KeySourceState {
@@ -53,6 +58,7 @@ export function initialKeySource(): KeySourceState {
     keyName: "",
     limitGb: String(MIN_PLAN_GB),
     days: String(MIN_PLAN_DAYS),
+    endDate: "",
   }
 }
 
@@ -68,19 +74,21 @@ export function keySourcePayload(
   state: KeySourceState,
   options: { includePlan?: boolean } = {}
 ): Record<string, unknown> {
+  const plan = {
+    add_gb: Number(state.limitGb) || 0,
+    ...(state.endDate
+      ? { end_date: state.endDate }
+      : { add_days: Number(state.days) || 0 }),
+  }
   if (state.mode === "existing") {
-    if (!options.includePlan) return { keyId: state.keyId }
-    return {
-      keyId: state.keyId,
-      add_gb: Number(state.limitGb) || 0,
-      add_days: Number(state.days) || 0,
-    }
+    return options.includePlan
+      ? { keyId: state.keyId, ...plan }
+      : { keyId: state.keyId }
   }
   return {
     serverId: state.serverId,
     name: state.keyName.trim(),
-    add_gb: Number(state.limitGb) || 0,
-    add_days: Number(state.days) || 0,
+    ...plan,
   }
 }
 
@@ -91,13 +99,14 @@ export function isKeySourceIncomplete(
 ): boolean {
   const { enforcePlanFloor = true } = options
   if (!state.serverId) return true
-  if (state.mode === "existing") {
-    if (!state.keyId) return true
-    return options.requirePlan
-      ? isBelowPlanFloor(state.limitGb, state.days, enforcePlanFloor)
-      : false
-  }
-  return isBelowPlanFloor(state.limitGb, state.days, enforcePlanFloor)
+  if (state.mode === "existing" && !state.keyId) return true
+  if (state.mode === "existing" && !options.requirePlan) return false
+  if (state.endDate && state.endDate < todayForExpiry()) return true
+  return isBelowPlanFloor(
+    state.limitGb,
+    state.endDate ? String(MIN_PLAN_DAYS) : state.days,
+    enforcePlanFloor
+  )
 }
 
 function freeKeyLabel(key: Key): string {
@@ -136,8 +145,7 @@ export function KeySourceFields({
    */
   overridePlanOnClaim?: boolean
   /**
-   * Hold the plan fields to the 200 GB / 30 day floor. Off when moving an
-   * existing holder, who carries over whatever their old key had left.
+   * Keep the standard floor for flows that require it.
    */
   enforcePlanFloor?: boolean
 }>) {
@@ -262,6 +270,12 @@ export function KeySourceFields({
               days={value.days}
               onLimitGbChange={(limitGb) => set({ limitGb })}
               onDaysChange={(days) => set({ days })}
+              {...(overridePlanOnClaim
+                ? {
+                    endDate: value.endDate,
+                    onEndDateChange: (endDate: string) => set({ endDate }),
+                  }
+                : {})}
               errors={errors}
               enforcePlanFloor={enforcePlanFloor}
             />
@@ -293,6 +307,12 @@ export function KeySourceFields({
             days={value.days}
             onLimitGbChange={(limitGb) => set({ limitGb })}
             onDaysChange={(days) => set({ days })}
+            {...(overridePlanOnClaim
+              ? {
+                  endDate: value.endDate,
+                  onEndDateChange: (endDate: string) => set({ endDate }),
+                }
+              : {})}
             errors={errors}
             enforcePlanFloor={enforcePlanFloor}
           />

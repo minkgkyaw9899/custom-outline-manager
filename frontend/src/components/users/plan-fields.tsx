@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import {
   InputGroup,
@@ -11,10 +12,8 @@ import { MIN_PLAN_DAYS, MIN_PLAN_GB } from "@/lib/format"
  * The data-allowance and validity pair, shared by every dialog that provisions
  * a key for a user: creating one, adding another, and swapping servers.
  *
- * Creating and adding keys are held to the plan floor the backend enforces, so
- * the inputs are pre-filled with it and flag anything below it before the
- * request is made. Swapping servers passes `enforcePlanFloor={false}`: that
- * carries over whatever was left on the old key, so any positive amount goes.
+ * Some callers enforce the standard plan floor. User creation and key
+ * replacement accept custom positive allowances.
  */
 export function PlanFields({
   idPrefix,
@@ -22,6 +21,8 @@ export function PlanFields({
   days,
   onLimitGbChange,
   onDaysChange,
+  endDate,
+  onEndDateChange,
   errors,
   enforcePlanFloor = true,
 }: Readonly<{
@@ -30,12 +31,16 @@ export function PlanFields({
   days: string
   onLimitGbChange: (value: string) => void
   onDaysChange: (value: string) => void
+  endDate?: string
+  onEndDateChange?: (value: string) => void
   errors: Record<string, string | undefined>
   enforcePlanFloor?: boolean
 }>) {
   const gb = Number(limitGb) || 0
   const addDays = Number(days) || 0
   const { minGb, minDays } = planMinimums(enforcePlanFloor)
+  const invalidDays =
+    !endDate && (!Number.isInteger(addDays) || addDays < minDays)
   const gbHint = enforcePlanFloor
     ? `A key starts at ${MIN_PLAN_GB} GB or more.`
     : "Enter more than 0 GB."
@@ -79,17 +84,37 @@ export function PlanFields({
             step={1}
             inputMode="numeric"
             value={days}
-            aria-invalid={addDays < minDays || undefined}
+            disabled={!!endDate}
+            aria-invalid={invalidDays || undefined}
             onChange={(e) => onDaysChange(e.target.value)}
           />
           <InputGroupAddon align="inline-end">
             <InputGroupText>days</InputGroupText>
           </InputGroupAddon>
         </InputGroup>
-        {(errors.add_days || addDays < minDays) && (
+        {(errors.add_days || invalidDays) && (
           <FieldDescription>{errors.add_days ?? daysHint}</FieldDescription>
         )}
       </Field>
+      {onEndDateChange && (
+        <Field data-invalid={!!errors.end_date || undefined}>
+          <FieldLabel htmlFor={`${idPrefix}-expiry-date`}>
+            Expiry date (optional)
+          </FieldLabel>
+          <Input
+            id={`${idPrefix}-expiry-date`}
+            type="date"
+            min={todayForExpiry()}
+            value={endDate}
+            aria-invalid={!!errors.end_date || undefined}
+            onChange={(event) => onEndDateChange(event.target.value)}
+          />
+          <FieldDescription>
+            {errors.end_date ??
+              "Choose a date instead of days. Access lasts through that date (UTC)."}
+          </FieldDescription>
+        </Field>
+      )}
     </>
   )
 }
@@ -112,5 +137,15 @@ export function isBelowPlanFloor(
   enforcePlanFloor = true
 ): boolean {
   const { minGb, minDays } = planMinimums(enforcePlanFloor)
-  return (Number(limitGb) || 0) < minGb || (Number(days) || 0) < minDays
+  const gb = Number(limitGb)
+  const duration = Number(days)
+  return (
+    !Number.isFinite(gb) ||
+    gb < minGb ||
+    !Number.isSafeInteger(duration) ||
+    duration < minDays
+  )
 }
+
+// The API treats calendar expiry as the end of the UTC day.
+export const todayForExpiry = () => new Date().toISOString().slice(0, 10)
