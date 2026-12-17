@@ -420,12 +420,6 @@ export interface RetentionMetrics {
 /** The admin-facing "share view" link for one user. */
 export interface UserShare {
   slug: string
-  passcodeSet: boolean
-}
-
-export interface ShareTokenResponse {
-  token: string
-  expiresAt: string
 }
 
 /**

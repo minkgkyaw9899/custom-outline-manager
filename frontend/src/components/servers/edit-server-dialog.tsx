@@ -2,8 +2,6 @@ import { useEffect, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { RefreshCwIcon } from "lucide-react"
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -41,23 +39,6 @@ function toNullableNumber(raw: string): number | null {
   return raw.trim() === "" ? null : Number(raw)
 }
 
-/**
- * Everything about a server the admin can change after adding it: its display
- * name, its monthly cost, how many keys it may hold, and the domain or IP
- * baked into every key's static ss:// link.
- *
- * Only the hostname leaves this process — it is pushed to Outline, which
- * rewrites every existing key's link. The rest is local metadata. Dynamic
- * ssconf:// links always use the deployment-wide public base URL, so there is
- * no per-server override for them.
- *
- * A server whose keys carry no host yet (a fresh server, or one Outline has
- * never had a hostname set on) reports an empty accessKeyHostname. Rather than
- * open on a blank field, the dialog falls back to the server's own API-URL
- * domain and treats that as a pending change, so a single Save binds the
- * domain to every access key instead of making the admin retype what the
- * server already knows about itself.
- */
 export function EditServerDialog({
   serverId,
   detail,
@@ -85,6 +66,17 @@ export function EditServerDialog({
   const [apiUrlErrors, setApiUrlErrors] = useState<
     Record<string, string | undefined>
   >({})
+
+  const [vpnAddress, setVpnAddress] = useState("")
+  const [vpnAddressError, setVpnAddressError] = useState<string>()
+  const currentVpnAddress = detail?.accessKeyHostname ?? ""
+
+  useEffect(() => {
+    if (open) {
+      setVpnAddress(currentVpnAddress)
+      setVpnAddressError(undefined)
+    }
+  }, [open, serverId, currentVpnAddress])
 
   const queryClient = useQueryClient()
   const isMock = isMockId(serverId)
@@ -149,13 +141,6 @@ export function EditServerDialog({
     !defaultPriceMmkChanged &&
     !bandwidthLimitGbChanged
 
-  // The domain a fresh "bind" pushes is always the server's own API-URL
-  // domain — never something typed by hand, so there's nothing to mistype or
-  // point at someone else's server.
-  const domain = detail?.hostname ?? ""
-  const boundHost = detail?.accessKeyHostname ?? ""
-  const domainBound = boundHost !== "" && boundHost === domain
-
   // "Absent" and "explicitly none" can't both be nil on the wire, so removing a
   // ceiling (or a default price) is its own flag rather than a null value.
   const clearingMaxKeys = maxKeysChanged && maxKeys.trim() === ""
@@ -197,23 +182,21 @@ export function EditServerDialog({
     onError: (error) => setErrors(fieldErrorsFrom(error)),
   })
 
-  // Its own mutation, independent of the rest of the form: binding the
-  // domain is a one-click fix an admin should be able to fire without also
-  // having to touch (or accidentally submit) name/cost/limit edits.
-  const bindDomain = useMutation({
+  const updateVpnAddress = useMutation({
     mutationFn: async () => {
-      if (isMock) return mockUpdateServerConfig(domain)
+      const address = vpnAddress.trim()
+      if (isMock) return mockUpdateServerConfig(address)
       return apiClient.patch(`servers/${serverId}/config`, {
-        hostnameForAccessKeys: domain,
+        hostnameForAccessKeys: address,
       })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["servers"] })
       queryClient.invalidateQueries({ queryKey: ["keys"] })
-      // Every key's static link's host just changed — the user pages embed
-      // that same key data and go stale otherwise.
       queryClient.invalidateQueries({ queryKey: ["users"] })
     },
+    onError: (error) =>
+      setVpnAddressError(fieldErrorsFrom(error).hostnameForAccessKeys),
   })
 
   // Repoints this server at a new Outline management key — e.g. after the
@@ -427,61 +410,43 @@ export function EditServerDialog({
             </FieldSet>
 
             <FieldSet>
-              <FieldLegend>Static access link</FieldLegend>
-              <Field>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="text-muted-foreground">Bound to</span>
-                  <Badge variant={domainBound ? "secondary" : "destructive"}>
-                    {boundHost || "Not set"}
-                  </Badge>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="text-muted-foreground">
-                    {domain || "—"} resolves to
-                  </span>
-                  <span className="font-mono">
-                    {detail?.resolvedIp || "—"}
-                  </span>
-                </div>
-                {domainBound ? (
-                  <FieldDescription>
-                    Every static key on this server is bound to its own
-                    domain, so it keeps working if the underlying IP ever
-                    changes.
-                  </FieldDescription>
-                ) : (
-                  <Alert variant="destructive">
-                    <AlertTitle>Static keys aren't on this domain</AlertTitle>
-                    <AlertDescription>
-                      {boundHost
-                        ? `Static keys are bound to "${boundHost}", not this server's own domain (${domain}). If that host's IP ever changes, every distributed key breaks.`
-                        : `No access key carries a host yet — new keys won't have one until this is bound.`}
-                    </AlertDescription>
-                  </Alert>
-                )}
-                {!domainBound && domain && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-fit"
-                    disabled={bindDomain.isPending}
-                    onClick={() => bindDomain.mutate()}
-                  >
-                    {bindDomain.isPending ? (
-                      <Spinner data-icon="inline-start" />
-                    ) : (
-                      <RefreshCwIcon data-icon="inline-start" />
-                    )}
-                    Bind static keys to {domain}
-                  </Button>
-                )}
-                {bindDomain.isError && (
-                  <FieldDescription className="text-destructive">
-                    Outline rejected that hostname — try again once the
-                    server is reachable.
-                  </FieldDescription>
-                )}
+              <FieldLegend>VPN connection</FieldLegend>
+              <Field data-invalid={!!vpnAddressError || undefined}>
+                <FieldLabel htmlFor="server-vpn-address">
+                  VPN address
+                </FieldLabel>
+                <Input
+                  id="server-vpn-address"
+                  value={vpnAddress}
+                  placeholder="vpn.example.com or 203.0.113.10"
+                  aria-invalid={!!vpnAddressError || undefined}
+                  onChange={(event) => {
+                    setVpnAddress(event.target.value)
+                    setVpnAddressError(undefined)
+                  }}
+                />
+                <FieldDescription>
+                  {vpnAddressError ??
+                    "Enter the IP address or hostname clients use to reach this server. Existing dynamic links pick up the change on reconnect. Re-share any static links that contain the old address."}
+                </FieldDescription>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-fit"
+                  disabled={
+                    !detail ||
+                    updateVpnAddress.isPending ||
+                    !vpnAddress.trim() ||
+                    vpnAddress.trim() === currentVpnAddress
+                  }
+                  onClick={() => updateVpnAddress.mutate()}
+                >
+                  {updateVpnAddress.isPending && (
+                    <Spinner data-icon="inline-start" />
+                  )}
+                  Update VPN address
+                </Button>
               </Field>
             </FieldSet>
           </FieldGroup>

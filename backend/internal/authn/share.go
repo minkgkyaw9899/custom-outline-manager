@@ -10,9 +10,7 @@ import (
 )
 
 // GenerateSlug returns a URL-safe random identifier for a share link. 16
-// random bytes gives 128 bits of entropy, plenty to make the link
-// unguessable even though it isn't itself treated as the sole secret (the
-// passcode is what actually gates access).
+// random bytes gives the bearer link 128 bits of entropy.
 func GenerateSlug() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {

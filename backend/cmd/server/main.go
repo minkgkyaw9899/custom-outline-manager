@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -111,7 +112,13 @@ func newApp(cfg *config.Config, repo *repository.Repository, cache *outline.Cach
 	})
 
 	app.Use(recover.New())
-	app.Use(logger.New())
+	app.Use(logger.New(logger.Config{
+		Next: func(c fiber.Ctx) bool {
+			// Share URLs contain a credential in the path.
+			return strings.HasPrefix(c.Path(), "/api/v1/share/") ||
+				strings.HasPrefix(c.Path(), "/users/")
+		},
+	}))
 	app.Use(cors.New(cors.Config{
 		AllowOriginsFunc: func(origin string) bool {
 			return isAllowedOrigin(cfg.AllowedOrigins, origin)

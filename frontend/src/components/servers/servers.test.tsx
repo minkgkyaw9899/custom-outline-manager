@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   RouterProvider,
@@ -14,6 +14,7 @@ import { AsShareList } from "./as-share-list"
 import { EditServerDialog } from "./edit-server-dialog"
 import { ServerCard } from "./server-card"
 import { Button } from "@/components/ui/button"
+import { apiClient } from "@/lib/api"
 import type { ASUsage, ServerDetail, ServerWithUsage } from "@/lib/types"
 
 // Shaped like a real Outline server metrics response (including a real,
@@ -276,41 +277,47 @@ describe("edit server dialog", () => {
   const saveButton = () =>
     screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" })
 
-  const bindButton = () =>
-    screen.queryByRole<HTMLButtonElement>("button", { name: /Bind static/ })
-
-  // Nothing has stamped a host into a key yet — the dialog should surface
-  // that as a fix-it action naming the server's own domain, not a blank form.
-  it("offers to bind the server's own domain when no key carries a host yet", () => {
+  it("keeps the VPN address blank when no key carries an address", () => {
     openDialog(makeDetail())
+    expect(screen.getByLabelText<HTMLInputElement>("VPN address").value).toBe(
+      ""
+    )
     expect(
-      screen.getByText(/No access key carries a host yet/)
-    ).toBeTruthy()
-    expect(bindButton()?.textContent).toMatch(/vpn-test-1\.example\.com/)
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Update VPN address",
+      }).disabled
+    ).toBe(true)
+    expect(saveButton().disabled).toBe(true)
   })
 
-  // Saving the rest of the form (name/cost/etc.) is independent of the
-  // domain bind — it must never be gated on a static-key fix nobody asked for
-  // in this save.
-  it("leaves Save enabled regardless of the static-key bind state", () => {
-    openDialog(makeDetail())
-    expect(saveButton().disabled).toBe(true) // nothing else changed yet
-  })
-
-  // Once Outline has actually stamped the server's own domain into its keys,
-  // there is nothing left to fix — no alert, no button.
-  it("shows no fix-it action once already bound to its own domain", () => {
-    openDialog(makeDetail({ accessKeyHostname: "vpn-test-1.example.com" }))
-    expect(screen.queryByText(/No access key carries a host yet/)).toBe(null)
-    expect(bindButton()).toBe(null)
-  })
-
-  // A host that doesn't match the server's own domain (e.g. a raw IP) is
-  // flagged as the actual bug this fixes — it must not be silently accepted.
-  it("flags a bound host that isn't the server's own domain", () => {
+  it("shows the VPN address independently of the management hostname", () => {
     openDialog(makeDetail({ accessKeyHostname: "49.12.88.4" }))
-    expect(screen.getByText(/not this server's own domain/)).toBeTruthy()
-    expect(bindButton()?.textContent).toMatch(/vpn-test-1\.example\.com/)
+    expect(screen.getByLabelText<HTMLInputElement>("VPN address").value).toBe(
+      "49.12.88.4"
+    )
+    expect(screen.queryByRole("button", { name: /Bind static/ })).toBe(null)
+  })
+
+  it("updates the VPN address without sending management or metadata edits", async () => {
+    const patch = vi.spyOn(apiClient, "patch").mockResolvedValue(undefined)
+    try {
+      const detail = makeDetail({ accessKeyHostname: "vpn.example.com" })
+      openDialog(detail)
+      fireEvent.change(screen.getByLabelText("VPN address"), {
+        target: { value: " 203.0.113.42 " },
+      })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Update VPN address" })
+      )
+      await waitFor(() => {
+        expect(patch).toHaveBeenCalledExactlyOnceWith(
+          `servers/${detail.server.id}/config`,
+          { hostnameForAccessKeys: "203.0.113.42" }
+        )
+      })
+    } finally {
+      patch.mockRestore()
+    }
   })
 })
 
