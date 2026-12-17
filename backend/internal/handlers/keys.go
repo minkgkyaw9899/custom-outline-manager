@@ -591,9 +591,30 @@ func parseEndDate(raw string) (*time.Time, error) {
 	return &end, nil
 }
 
+func validateCustomPlan(addGB float64, addDays int, endDate string) (*time.Time, *apiresponse.FieldError) {
+	if addGB < 0 || (addGB > 0 && addGB < 1.0/models.BytesPerGB) || addGB >= float64(1<<63)/models.BytesPerGB {
+		return nil, &apiresponse.FieldError{Field: "add_gb", Message: "Enter a valid positive data limit"}
+	}
+	if addDays < 0 {
+		return nil, &apiresponse.FieldError{Field: "add_days", Message: "Enter a positive number of days"}
+	}
+	if endDate != "" && addDays != 0 {
+		return nil, &apiresponse.FieldError{Field: "end_date", Message: "Choose either an expiry date or a number of days"}
+	}
+	if endDate == "" {
+		return nil, nil
+	}
+	expiry, err := parseEndDate(endDate)
+	if err != nil || !expiry.After(time.Now()) {
+		return nil, &apiresponse.FieldError{Field: "end_date", Message: "Enter an expiry date that has not passed"}
+	}
+	return expiry, nil
+}
+
 type renewKeyRequest struct {
 	AddGB   float64 `json:"add_gb"`
 	AddDays int     `json:"add_days"`
+	EndDate string  `json:"end_date"`
 	// Paid defaults to true when omitted: the dashboard's renew dialog always
 	// sends it explicitly (defaulting its own checkbox to checked, since an
 	// admin renewing a key has ordinarily already collected payment for it),
@@ -602,6 +623,21 @@ type renewKeyRequest struct {
 	// starting to flag every such renewal as owed.
 	Paid *bool  `json:"paid"`
 	Note string `json:"note"`
+}
+
+// resolvePlan treats zero as omitted for compatibility with older clients.
+func (req *renewKeyRequest) resolvePlan() (*time.Time, *apiresponse.FieldError) {
+	expiry, ferr := validateCustomPlan(req.AddGB, req.AddDays, strings.TrimSpace(req.EndDate))
+	if ferr != nil {
+		return nil, ferr
+	}
+	if req.AddGB == 0 {
+		req.AddGB = models.MinPlanGB
+	}
+	if req.AddDays == 0 && expiry == nil {
+		req.AddDays = models.MinPlanDays
+	}
+	return expiry, nil
 }
 
 // renewKey implements the "smart quota renewal & extension" logic: add_gb tops
@@ -615,10 +651,9 @@ func (a *API) renewKey(c fiber.Ctx) error {
 	if !bindJSON(c, &req) {
 		return nil
 	}
-	// A renewal always grants a whole plan period: data and days move together,
-	// so an extended key is never left with time but no quota (or the reverse).
-	if err := applyPlanMinimums(&req.AddGB, &req.AddDays); err != nil {
-		return apiresponse.Validation(c, *err)
+	expiry, ferr := req.resolvePlan()
+	if ferr != nil {
+		return apiresponse.Validation(c, *ferr)
 	}
 
 	paid := req.Paid == nil || *req.Paid
@@ -628,7 +663,7 @@ func (a *API) renewKey(c fiber.Ctx) error {
 	}
 
 	email, _ := c.Locals(ctxKeyEmail).(string)
-	updated, renewal, err := a.enforcer.RenewKey(c.Context(), id, req.AddGB, req.AddDays, paid, note, &email)
+	updated, renewal, err := a.enforcer.RenewKey(c.Context(), id, req.AddGB, req.AddDays, expiry, paid, note, &email)
 	if errors.Is(err, enforcement.ErrPushFailed) {
 		return apiresponse.BadGateway(c, "Renewal was saved but could not be pushed to the Outline server yet")
 	}

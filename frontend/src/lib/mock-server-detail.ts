@@ -443,7 +443,8 @@ export function mockDeleteKey(keyId: string): Promise<null> {
 export function mockExtendKey(
   keyId: string,
   addGb: number = MIN_PLAN_GB,
-  addDays: number = MIN_PLAN_DAYS
+  addDays: number = MIN_PLAN_DAYS,
+  expiryDate?: string
 ): Promise<null> {
   store.keys = store.keys.map((key) => {
     if (key.id !== keyId) return key
@@ -452,12 +453,17 @@ export function mockExtendKey(
     // from today without carrying over unused days. Renewing is also how
     // an expired key (switched off, Outline limit forced to zero) comes back.
     const customLimitBytes = key.usedBytes + Math.round(addGb * GB)
-    const daysLeft = addDays
+    const endDate = expiryDate
+      ? `${expiryDate}T23:59:59Z`
+      : daysFromNow(addDays)
+    const daysLeft = expiryDate
+      ? Math.ceil((Date.parse(endDate) - Date.now()) / 86_400_000)
+      : addDays
     return {
       ...key,
       customLimitBytes,
       daysLeft,
-      endDate: daysFromNow(daysLeft),
+      endDate,
       remainingBytes: Math.max(0, customLimitBytes - key.usedBytes),
       status: "active",
       enabled: true,

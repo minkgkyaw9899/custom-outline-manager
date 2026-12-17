@@ -208,7 +208,7 @@ function RenewalHistory({
                   {manual ? "—" : `${renewal.addedGb} GB`}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
-                  {manual ? "—" : renewal.addedDays}
+                  {renewal.addedDays || "—"}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
                   {formatBytesCompact(renewal.newLimitBytes, {
@@ -577,7 +577,6 @@ function KeyDetailPage() {
 
       <EditKeyDialog
         keyItem={keyItem}
-        defaultLimitBytes={serverDetail?.server.defaultLimitBytes ?? null}
         open={editOpen}
         onOpenChange={setEditOpen}
       />

@@ -276,7 +276,7 @@ func (e *Enforcer) AutoRenewKeys(ctx context.Context) []models.Key {
 			}
 			serverDefaultGB[key.ServerID] = addGB
 		}
-		updated, _, err := e.RenewKey(ctx, key.ID, addGB, models.MinPlanDays, false, &note, nil)
+		updated, _, err := e.RenewKey(ctx, key.ID, addGB, models.MinPlanDays, nil, false, &note, nil)
 		if err != nil && !errors.Is(err, ErrPushFailed) {
 			log.Printf("auto renew: renew key %s: %v", key.ID, err)
 			continue
@@ -374,13 +374,16 @@ func (e *Enforcer) ReconcileServerKeys(ctx context.Context, server models.Server
 // afterward.
 // actorEmail is the admin who triggered the renewal, or nil when it's the
 // auto-renew cron acting on its own.
-func (e *Enforcer) RenewKey(ctx context.Context, keyID string, addGB float64, addDays int, paid bool, paymentNote *string, actorEmail *string) (*models.Key, *models.RenewalLog, error) {
+func (e *Enforcer) RenewKey(ctx context.Context, keyID string, addGB float64, addDays int, expiry *time.Time, paid bool, paymentNote *string, actorEmail *string) (*models.Key, *models.RenewalLog, error) {
 	key, err := e.repo.GetKey(ctx, keyID)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	newLimitBytes, newEndDate := models.RenewalTarget(time.Now(), *key, addGB, addDays)
+	if expiry != nil {
+		newEndDate = expiry
+	}
 
 	if err := e.repo.SetKeyLimitAndEndDate(ctx, keyID, newLimitBytes, newEndDate); err != nil {
 		return nil, nil, fmt.Errorf("set key limit and end date: %w", err)
@@ -418,7 +421,10 @@ func (e *Enforcer) RenewKey(ctx context.Context, keyID string, addGB float64, ad
 	}
 	if key.UserID != nil {
 		actionType := "manual_renew"
-		detail := fmt.Sprintf("+%.0f GB / %d days", addGB, addDays)
+		detail := fmt.Sprintf("+%g GB / %d days", addGB, addDays)
+		if expiry != nil {
+			detail = fmt.Sprintf("+%g GB / expires %s", addGB, expiry.UTC().Format(time.DateOnly))
+		}
 		if actorEmail == nil {
 			actionType = "auto_renew"
 		}

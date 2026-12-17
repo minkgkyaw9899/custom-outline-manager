@@ -157,3 +157,41 @@ func TestResolveNewUserPlan(t *testing.T) {
 		})
 	}
 }
+
+func TestRenewalRequestCustomPlan(t *testing.T) {
+	date := time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly)
+	for _, tc := range []struct {
+		name       string
+		req        renewKeyRequest
+		gb         float64
+		days       int
+		wantDate   bool
+		errorField string
+	}{
+		{name: "defaults", gb: 200, days: 30},
+		{name: "custom duration", req: renewKeyRequest{AddGB: 50.5, AddDays: 7}, gb: 50.5, days: 7},
+		{name: "fixed expiry", req: renewKeyRequest{AddGB: 25, EndDate: date}, gb: 25, wantDate: true},
+		{name: "ambiguous expiry", req: renewKeyRequest{AddDays: 7, EndDate: date}, errorField: "end_date"},
+		{name: "past expiry", req: renewKeyRequest{EndDate: "2000-01-01"}, errorField: "end_date"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expiry, err := tc.req.resolvePlan()
+			if tc.errorField != "" {
+				if err == nil || err.Field != tc.errorField {
+					t.Fatalf("got %v, want validation on %s", err, tc.errorField)
+				}
+				return
+			}
+			if err != nil || tc.req.AddGB != tc.gb || tc.req.AddDays != tc.days {
+				t.Fatalf("unexpected plan %+v or error %v", tc.req, err)
+			}
+			if tc.wantDate {
+				if expiry == nil || expiry.UTC().Format(time.RFC3339) != date+"T23:59:59Z" {
+					t.Fatalf("got expiry %v, want end of %s UTC", expiry, date)
+				}
+			} else if expiry != nil {
+				t.Fatalf("unexpected explicit expiry %v", expiry)
+			}
+		})
+	}
+}
