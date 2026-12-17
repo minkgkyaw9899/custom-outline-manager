@@ -16,8 +16,6 @@ import (
 	"outline-manager/internal/repository"
 )
 
-const authCookieName = "auth_token"
-
 type requestOTPRequest struct {
 	Email string `json:"email" validate:"required,email"`
 }
@@ -149,7 +147,7 @@ func (a *API) me(c fiber.Ctx) error {
 
 func (a *API) setAuthCookie(c fiber.Ctx, token string) {
 	c.Cookie(&fiber.Cookie{
-		Name:     authCookieName,
+		Name:     a.cfg.CookieName,
 		Value:    token,
 		Path:     "/",
 		Domain:   a.cfg.CookieDomain,
@@ -162,7 +160,7 @@ func (a *API) setAuthCookie(c fiber.Ctx, token string) {
 
 func (a *API) clearAuthCookie(c fiber.Ctx) {
 	c.Cookie(&fiber.Cookie{
-		Name:     authCookieName,
+		Name:     a.cfg.CookieName,
 		Value:    "",
 		Path:     "/",
 		Domain:   a.cfg.CookieDomain,

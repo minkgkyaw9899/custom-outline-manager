@@ -71,7 +71,12 @@ func (a *API) dynamicKey(c fiber.Ctx) error {
 	// benefit to a domain here and a real cost: an extra DNS round-trip before
 	// traffic can start. Hand back the IP directly; if the lookup fails, fall
 	// back to the domain rather than breaking the connection over it.
-	host := server.Hostname()
+	// Client traffic uses the access key's listener, which can have a
+	// different hostname from the private management API.
+	host := models.AccessKeyHostname(key.AccessURL)
+	if host == "" {
+		host = server.Hostname()
+	}
 	if ip, rerr := resolveIP(c.Context(), host); rerr == nil {
 		host = ip
 	}
