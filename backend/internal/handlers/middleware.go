@@ -22,7 +22,7 @@ const (
 // protected route sits behind this.
 func (a *API) RequireAuth() fiber.Handler {
 	return func(c fiber.Ctx) error {
-		token, ok := extractToken(c)
+		token, ok := extractToken(c, a.cfg.CookieName)
 		if !ok {
 			return apiresponse.Unauthorized(c, "Sign in required")
 		}
@@ -38,8 +38,8 @@ func (a *API) RequireAuth() fiber.Handler {
 	}
 }
 
-func extractToken(c fiber.Ctx) (string, bool) {
-	if cookie := c.Cookies(authCookieName); cookie != "" {
+func extractToken(c fiber.Ctx, cookieName string) (string, bool) {
+	if cookie := c.Cookies(cookieName); cookie != "" {
 		return cookie, true
 	}
 	authz := c.Get("Authorization")

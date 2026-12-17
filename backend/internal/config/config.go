@@ -82,6 +82,7 @@ type Config struct {
 	// plain-HTTP local dev still gets the cookie set.
 	CookieSecure bool
 	CookieDomain string
+	CookieName   string
 
 	SMTPHost      string
 	SMTPPort      int
@@ -151,6 +152,7 @@ func Load() (*Config, error) {
 
 		CookieSecure: getEnv("COOKIE_SECURE", "false") == "true",
 		CookieDomain: getEnv("COOKIE_DOMAIN", ""),
+		CookieName:   getEnv("COOKIE_NAME", "auth_token"),
 
 		SMTPHost:      getEnv("SMTP_HOST", "smtp.gmail.com"),
 		SMTPPort:      getIntEnv("SMTP_PORT", 587),
