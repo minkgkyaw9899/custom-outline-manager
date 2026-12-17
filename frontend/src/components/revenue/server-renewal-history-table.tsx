@@ -31,7 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { formatDate, formatMmk } from "@/lib/format"
+import { formatDate, formatDateOnly, formatMmk } from "@/lib/format"
 import type { RenewalLog } from "@/lib/types"
 
 const columnHelper = createColumnHelper<RenewalLog>()
@@ -39,6 +39,8 @@ const columnHelper = createColumnHelper<RenewalLog>()
 /** "20 GB · 30d", or "Set manually" for a plain limit/expiry correction that added nothing. */
 function planLabel(renewal: RenewalLog): string {
   if (renewal.addedGb === 0 && renewal.addedDays === 0) return "Set manually"
+  if (renewal.addedDays === 0)
+    return `${renewal.addedGb} GB · until ${formatDateOnly(renewal.newEndDate)}`
   return `${renewal.addedGb} GB · ${renewal.addedDays}d`
 }
 
@@ -81,7 +83,7 @@ const columns = [
     id: "plan",
     header: () => <span className="block text-right">Plan</span>,
     cell: ({ row }) => (
-      <div className="text-right font-mono text-xs tabular-nums text-muted-foreground">
+      <div className="text-right font-mono text-xs text-muted-foreground tabular-nums">
         {planLabel(row.original)}
       </div>
     ),
@@ -188,9 +190,7 @@ export function ServerRenewalHistoryTable({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-heading text-lg">
-          Renewal history
-        </CardTitle>
+        <CardTitle className="font-heading text-lg">Renewal history</CardTitle>
         <CardDescription>
           Every manual extend and auto-renew on this server's keys, newest
           first, with what each one was worth at the time.

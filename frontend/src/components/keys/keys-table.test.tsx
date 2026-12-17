@@ -209,7 +209,7 @@ describe("keys table status filter", () => {
 })
 
 describe("edit key dialog", () => {
-  // Extending grants a whole plan period, and the new ceiling is measured from
+  // Extending starts with the default plan, and the new ceiling is measured from
   // current usage — 10 GB used + 200 GB added = a 210 GB limit.
   it("previews the new limit as usage plus the added data", async () => {
     await renderTable([makeKey(1)])
@@ -227,17 +227,36 @@ describe("edit key dialog", () => {
     expect(await screen.findByText(/New limit 210.0 GB/)).toBeTruthy()
   })
 
-  it("refuses an extension below one plan period", async () => {
+  it("defaults to 200 GB and 30 days and allows smaller renewals", async () => {
     await renderTable([makeKey(1, { status: "expired", daysLeft: -3 })])
     fireEvent.click(screen.getByLabelText("Edit Holder 1"))
 
-    const gb = await screen.findByLabelText("Add data")
+    const gb = await screen.findByLabelText<HTMLInputElement>("Add data")
+    const days = screen.getByLabelText<HTMLInputElement>("Days from today")
+    expect(gb.value).toBe("200")
+    expect(days.value).toBe("30")
     fireEvent.change(gb, { target: { value: "50" } })
-    expect(screen.getByText("A plan period is at least 200 GB.")).toBeTruthy()
+    fireEvent.change(days, { target: { value: "7" } })
+    expect(screen.getByText(/New limit 60.0 GB/)).toBeTruthy()
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" })
         .disabled
+    ).toBe(false)
+  })
+
+  it("uses a selected expiry date instead of the day count", async () => {
+    await renderTable([makeKey(1, { status: "expired" })])
+    fireEvent.click(screen.getByLabelText("Edit Holder 1"))
+    const date = new Date(Date.now() + 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    fireEvent.change(await screen.findByLabelText("Expiry date (optional)"), {
+      target: { value: date },
+    })
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Days from today").disabled
     ).toBe(true)
+    expect(screen.getByText(new RegExp(`expires ${date}`))).toBeTruthy()
   })
 
   // The point of "Set exact" is writing a round figure over one a renewal

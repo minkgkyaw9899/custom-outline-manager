@@ -3,6 +3,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { CalendarIcon } from "lucide-react"
 
 import { keyDisplayName } from "@/components/keys/key-connection-status"
+import {
+  isBelowPlanFloor,
+  todayForExpiry,
+} from "@/components/users/plan-fields"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import {
@@ -88,35 +92,20 @@ function toDateParam(date: Date): string {
   return local.toISOString().slice(0, 10)
 }
 
-/**
- * "Add data" opens on the server's own overall limit, since that's the plan
- * size an admin renewing on this server almost always means. Round to a
- * tenth: a byte-exact default is rarely a whole number and full precision
- * would be unreadable in the field. Falls back to the plan floor for a
- * server that hasn't set one.
- */
-function defaultAddGb(defaultLimitBytes: number | null): string {
-  return defaultLimitBytes === null
-    ? String(MIN_PLAN_GB)
-    : String(Math.round((defaultLimitBytes / BYTES_PER_GB) * 10) / 10)
-}
-
 export function EditKeyDialog({
   keyItem,
-  defaultLimitBytes,
   open,
   onOpenChange,
 }: Readonly<{
   keyItem: Key | null
-  /** The key's server's overall quota, driving "Add data"'s default. */
-  defaultLimitBytes: number | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }>) {
   const [name, setName] = useState("")
   const [mode, setMode] = useState<PlanMode>("keep")
-  const [addGb, setAddGb] = useState(() => defaultAddGb(defaultLimitBytes))
+  const [addGb, setAddGb] = useState(String(MIN_PLAN_GB))
   const [addDays, setAddDays] = useState(String(MIN_PLAN_DAYS))
+  const [renewalDate, setRenewalDate] = useState("")
   // Defaults to checked: an admin renewing a key has ordinarily already
   // collected payment for it. Unchecking is for renewing on credit/goodwill.
   const [paid, setPaid] = useState(true)
@@ -157,8 +146,9 @@ export function EditKeyDialog({
           ? "extend"
           : "keep"
       )
-      setAddGb(defaultAddGb(defaultLimitBytes))
+      setAddGb(String(MIN_PLAN_GB))
       setAddDays(String(MIN_PLAN_DAYS))
+      setRenewalDate("")
       setPaid(true)
       setPaymentNote("")
       setBillable(false)
@@ -177,7 +167,7 @@ export function EditKeyDialog({
       setPickerOpen(false)
       setErrors({})
     }
-  }, [open, keyItem, defaultLimitBytes])
+  }, [open, keyItem])
 
   const gb = Number(addGb) || 0
   const days = Number(addDays) || 0
@@ -200,8 +190,11 @@ export function EditKeyDialog({
     priceMmk.trim() !== "" &&
     (!Number.isFinite(parsedPriceMmk) || parsedPriceMmk! < 0)
 
-  const belowFloor =
-    mode === "extend" && (gb < MIN_PLAN_GB || days < MIN_PLAN_DAYS)
+  const invalidRenewalDate = !!renewalDate && renewalDate < todayForExpiry()
+  const invalidRenewal =
+    mode === "extend" &&
+    (invalidRenewalDate ||
+      isBelowPlanFloor(addGb, renewalDate ? "1" : addDays, false))
   // No date check: the picker always holds a day, it can only be pointed at
   // another one, so the only way "set" goes wrong is the limit.
   const invalidTotal = mode === "set" && totalGb <= 0
@@ -269,10 +262,10 @@ export function EditKeyDialog({
       }
       if (mode === "extend") {
         await (mock
-          ? mockExtendKey(keyItem.id, gb, days)
+          ? mockExtendKey(keyItem.id, gb, days, renewalDate || undefined)
           : apiClient.post(`keys/${keyItem.id}/renew`, {
               add_gb: gb,
-              add_days: days,
+              ...(renewalDate ? { end_date: renewalDate } : { add_days: days }),
               paid,
               note: paymentNote.trim(),
             }))
@@ -292,7 +285,9 @@ export function EditKeyDialog({
 
   const extendedLimitBytes = keyItem ? keyItem.usedBytes + gb * BYTES_PER_GB : 0
   // Match RenewalTarget: start a fresh period without carrying over old days.
-  const extendedEndDate = new Date(Date.now() + days * 86_400_000).toISOString()
+  const extendedEndDate = renewalDate
+    ? `${renewalDate}T23:59:59Z`
+    : new Date(Date.now() + days * 86_400_000).toJSON()
 
   const totalBytes = totalGb * BYTES_PER_GB
   const overspent =
@@ -404,7 +399,7 @@ export function EditKeyDialog({
                     <InputGroupInput
                       id="edit-key-gb"
                       type="number"
-                      min={MIN_PLAN_GB}
+                      min={0}
                       // "any", not a step: with a step the browser only accepts
                       // multiples counted from `min`, so a plain 250 would fail
                       // native validation and the form would refuse to submit
@@ -412,7 +407,9 @@ export function EditKeyDialog({
                       step="any"
                       inputMode="decimal"
                       value={addGb}
-                      aria-invalid={gb < MIN_PLAN_GB || undefined}
+                      aria-invalid={
+                        !Number.isFinite(gb) || gb <= 0 || undefined
+                      }
                       onChange={(e) => setAddGb(e.target.value)}
                     />
                     <InputGroupAddon align="inline-end">
@@ -421,8 +418,8 @@ export function EditKeyDialog({
                   </InputGroup>
                   <FieldDescription>
                     {errors.add_gb ??
-                      (gb < MIN_PLAN_GB
-                        ? `A plan period is at least ${MIN_PLAN_GB} GB.`
+                      (gb <= 0
+                        ? "Enter more than 0 GB."
                         : `On top of the ${formatBytesCompact(keyItem?.usedBytes, { decimals: 1 })} already used.`)}
                   </FieldDescription>
                 </Field>
@@ -435,24 +432,54 @@ export function EditKeyDialog({
                     <InputGroupInput
                       id="edit-key-days"
                       type="number"
-                      min={MIN_PLAN_DAYS}
+                      min={1}
                       step={1}
                       inputMode="numeric"
                       value={addDays}
-                      aria-invalid={days < MIN_PLAN_DAYS || undefined}
+                      disabled={!!renewalDate}
+                      aria-invalid={
+                        (!renewalDate &&
+                          (!Number.isSafeInteger(days) || days < 1)) ||
+                        undefined
+                      }
                       onChange={(e) => setAddDays(e.target.value)}
                     />
                     <InputGroupAddon align="inline-end">
                       <InputGroupText>days</InputGroupText>
                     </InputGroupAddon>
                   </InputGroup>
+                  {errors.add_days && (
+                    <FieldDescription>{errors.add_days}</FieldDescription>
+                  )}
+                </Field>
+
+                <Field
+                  data-invalid={
+                    !!errors.end_date || invalidRenewalDate || undefined
+                  }
+                >
+                  <FieldLabel htmlFor="edit-key-renewal-date">
+                    Expiry date (optional)
+                  </FieldLabel>
+                  <Input
+                    id="edit-key-renewal-date"
+                    type="date"
+                    min={todayForExpiry()}
+                    value={renewalDate}
+                    onChange={(event) => setRenewalDate(event.target.value)}
+                  />
                   <FieldDescription>
-                    {errors.add_days ??
-                      (days < MIN_PLAN_DAYS
-                        ? `A plan period is at least ${MIN_PLAN_DAYS} days.`
-                        : `New limit ${formatBytesCompact(extendedLimitBytes, { decimals: 1 })} · expires ${formatDateOnly(extendedEndDate)}. Existing days do not carry over.`)}
+                    {errors.end_date ??
+                      "Choose a date instead of days. Access lasts through that date (UTC)."}
                   </FieldDescription>
                 </Field>
+                {!invalidRenewal && extendedEndDate && (
+                  <FieldDescription>
+                    New limit{" "}
+                    {formatBytesCompact(extendedLimitBytes, { decimals: 1 })} ·
+                    expires {renewalDate || formatDateOnly(extendedEndDate)}.
+                  </FieldDescription>
+                )}
 
                 <Field orientation="horizontal">
                   <div className="flex flex-col gap-1">
@@ -634,7 +661,7 @@ export function EditKeyDialog({
               disabled={
                 save.isPending ||
                 nothingToDo ||
-                belowFloor ||
+                invalidRenewal ||
                 invalidTotal ||
                 invalidPrice ||
                 !trimmedName

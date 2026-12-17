@@ -146,7 +146,7 @@ GET    /api/v1/keys[?unassigned=true]          list all keys, or only those with
 GET    /api/v1/keys/:id                        key detail
 PATCH  /api/v1/keys/:id                        absolute edit {name, limit_gb, end_date}
 DELETE /api/v1/keys/:id[?force=true]           delete a key (Outline + DB)
-POST   /api/v1/keys/:id/renew                  top-up/extend {add_gb, add_days}
+POST   /api/v1/keys/:id/renew                  renew {add_gb, add_days} or {add_gb, end_date}
 GET    /api/v1/keys/:id/renewals               renewal audit log for a key
 GET    /api/v1/keys/:id/daily                  the key's traffic series
 
